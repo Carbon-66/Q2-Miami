@@ -40,7 +40,7 @@ echo "frames identical"
 
 echo "== the game on a fake Q2 screen"
 ./test/hostbuild.sh
-for sc in idle gas release drag stick map foot; do
+for sc in idle gas release drag stick map foot pad; do
     python3 -I test/drive.py build/host test/out $sc > test/out/$sc.log
     grep -q "^exit status: 0" test/out/$sc.log || { echo "FAIL: $sc: exit status"; cat test/out/$sc.log; exit 1; }
     grep -q "^panel: yoffset 0 " test/out/$sc.log || { echo "FAIL: $sc: panel not handed back"; exit 1; }
@@ -57,7 +57,12 @@ turned stick || { echo "FAIL: stick: the touchscreen didn't steer"; exit 1; }
 moved() { [ "$(val $1 x)" != "$(val idle x)" ] || [ "$(val $1 y)" != "$(val idle y)" ]; }
 moved release || { echo "FAIL: release: holding the screen didn't go"; exit 1; }
 v=$(val release 'speed x1000'); [ ${v#-} -lt 10 ] || { echo "FAIL: release: still moving ($v) after letting go"; exit 1; }
+moved pad && turned pad || { echo "FAIL: pad: RT and the stick didn't drive and steer"; exit 1; }
+[ "$(val pad waypoint)" = 1 ] || { echo "FAIL: pad: A on the map set no waypoint"; exit 1; }
+[ "$(val pad 'in a vehicle')" = 0 ] || { echo "FAIL: pad: Y didn't get out"; exit 1; }
+[ "$(val pad weapon)" != 1 ] || { echo "FAIL: pad: RB didn't change the weapon"; exit 1; }
+grep -q "^controller socket left: False" test/out/pad.log || { echo "FAIL: pad: the controller socket was left behind"; exit 1; }
 [ "$(val map waypoint)" = 1 ] || { echo "FAIL: map: no waypoint"; exit 1; }
 [ "$(val foot 'in a vehicle')" = 0 ] || { echo "FAIL: foot: still in the car"; exit 1; }
 [ "$(val foot weapon)" = 0 ] || { echo "FAIL: foot: Next didn't change the weapon"; exit 1; }
-echo "controls: ok (a thumb down went and letting go stopped, gas moved the car, the wheel steered (and the stick with controls-stick), a waypoint set, out of the car, weapon changed)"
+echo "controls: ok (a controller drove, steered, set a waypoint, got out and changed weapon; a thumb down went and letting go stopped, gas moved the car, the wheel steered (and the stick with controls-stick), a waypoint set, out of the car, weapon changed)"

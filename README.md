@@ -23,12 +23,32 @@ An open-world driving game set in the real Miami, running on the Shanling Q2 as 
 | **Return** | Camera behind you | Camera behind you | Close the map |
 | **Hold Return** | Quit | Quit | Quit |
 
+### Controller
+
+An Xbox controller (or another Bluetooth gamepad) works through [Devices](https://github.com/DiamondBond/q2-devices), which the App Store installs with the game. Pair it in **System settings → Bluetooth**. The Q2's own controls keep working alongside it.
+
+| Controller | On foot | Driving | On the map |
+| --- | --- | --- | --- |
+| **Left stick, D-pad** | Walk and turn | Steer | Move the map |
+| **Right stick** | Camera | Camera | |
+| **RT** | Fire | Gas | Zoom in |
+| **LT** | | Brake, then reverse | Zoom out |
+| **A** | Fire | Handbrake | Waypoint at the cross |
+| **Y** | Get in a car or boat | Get out | Clear the waypoint |
+| **X** | | Taxi fares on/off (in a taxi) | |
+| **LB / RB** | Previous / next weapon | | |
+| **Right stick click** | Camera behind you | Camera behind you | |
+| **View, Menu** | Map | Map | Close the map |
+| **B** | | | Close the map |
+| **Xbox button** | Return (hold to quit) | Return (hold to quit) | |
+
 ## Features
 
 - All of Miami's streets, buildings, parks and coast, from real map data
 - Cars, boats, traffic, people, taxi fares, weapons and a five-star wanted level
 - Day and night, with sky, clouds and street lights
 - A map with waypoints and a GPS route on the radar
+- Xbox and other Bluetooth controllers, through Devices
 - Full screen, with the HUD kept clear of the screen's rounded corners
 - Uses both of the Q2's cores; about 30 fps on a Q2
 - Loads in about 4 seconds and uses about 30 MB of memory

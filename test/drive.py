@@ -4,11 +4,12 @@ datagrams on /tmp/q2-miami.input.sock, TERM to end it) through one scenario, and
 logged. Frames are saved along the way as test/out/<scenario>-<name>.raw (test/view.py shows them).
 
 Usage: drive.py BUILD_DIR OUT_DIR SCENARIO
-Scenarios: idle, gas, release, drag, stick, map, foot, quit-key"""
+Scenarios: idle, gas, release, drag, stick, map, foot, pad, quit-key"""
 import os, shutil, signal, socket, subprocess, sys, tempfile, time
 
 build, outdir, scenario = sys.argv[1:4]
 SOCK = '/tmp/q2-miami.input.sock'
+PAD = '/tmp/q2-devices.pad'
 card = tempfile.mkdtemp()
 app = os.path.join(card, '.miami')
 os.mkdir(app)
@@ -111,6 +112,30 @@ elif scenario == 'foot':
     time.sleep(0.5); snap('punch')
     key(223)                          # Next: the next weapon (fists, with no SMG)
     time.sleep(0.3)
+elif scenario == 'pad':                # a controller, as Devices sends it: "p BUTTONS LX LY RX RY LT RT"
+    A, B, Y, RB, VIEW = 0x1, 0x2, 0x8, 0x20, 0x40
+    wait_for(lambda: os.path.exists(PAD), 5, 'controller socket')
+    def pad(btn=0, lx=0, ly=0, rx=0, ry=0, lt=0, rt=0):
+        s.sendto(f'p {btn:x} {lx} {ly} {rx} {ry} {lt} {rt}'.encode(), PAD)
+    def press(btn):
+        pad(btn); time.sleep(0.15); pad(); time.sleep(0.25)
+    pad(rt=1023)                      # RT: gas
+    time.sleep(1.5); snap('gas')
+    pad(lx=32767, rt=1023)            # and the stick right: steer right
+    time.sleep(1.2); snap('steer')
+    pad(rx=32767)                     # the right stick: the camera swings right
+    time.sleep(0.4); snap('look')
+    pad(); time.sleep(0.3)
+    press(VIEW)                       # the map
+    pad(lx=32767, ly=-32767)          # the stick pans the map: north-east
+    time.sleep(0.6); pad(); time.sleep(0.2)
+    snap('map')
+    press(A)                          # a waypoint at the cross
+    press(B)                          # closed
+    press(Y)                          # out of the car
+    time.sleep(0.8)
+    press(RB)                         # the next weapon
+    snap('foot')
 elif scenario == 'quit-key':
     pass
 
@@ -124,4 +149,5 @@ print(open(log).read().strip())
 print('exit status:', status)
 print('panel:', open(os.path.join(card, 'fb.final')).read().strip())
 print('socket left:', os.path.exists(SOCK))
+print('controller socket left:', os.path.exists(PAD))
 shutil.rmtree(card)

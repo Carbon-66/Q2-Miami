@@ -159,6 +159,97 @@ static void q2_wheel(int travel) {
     if (qi.steer_until > now + STEER_MAX_US) qi.steer_until = now + STEER_MAX_US;
 }
 
+// A controller through Devices (q2_pad), laid out as open-world driving games are:
+//   left stick, D-pad   walk and turn (on foot), steer (driving), pan (the map)
+//   right stick         the camera; its click puts it back behind you
+//   RT                  fire (on foot), gas (driving), zoom in (the map)
+//   LT                  brake and reverse (driving), zoom out (the map)
+//   A                   fire (on foot), handbrake (driving), a waypoint at the cross (the map)
+//   Y                   get in or out (clear the waypoint, on the map)
+//   X                   taxi fares on or off (in a taxi)
+//   LB / RB             previous / next weapon
+//   View, Menu          the map (and, with B, close it)
+//   Xbox                Devices' own: Return, held to leave
+#define PAD_DEAD 9000       // stick deflection that counts, of 32767
+#define PAD_TRIGGER 160     // trigger travel that counts, of 1023
+#define PAD_YAW 750.0f      // mouse units a second, the right stick fully over (about 180 degrees)
+#define PAD_PITCH 450.0f
+#define PAD_ZOOM_US 180000  // a held trigger's zoom steps on the map
+#define PAD_RECENT_US 3000000 // the controller used this lately: let go, a car coasts
+
+enum { PB_A = 0x1, PB_B = 0x2, PB_X = 0x4, PB_Y = 0x8, PB_LB = 0x10, PB_RB = 0x20, PB_VIEW = 0x40,
+       PB_MENU = 0x80, PB_RS = 0x400, PB_UP = 0x800, PB_DOWN = 0x1000, PB_LEFT = 0x2000, PB_RIGHT = 0x4000 };
+
+static struct {
+    unsigned prev;                  // the last report's buttons
+    unsigned long long at, used_at, zoom_at;
+    int fwd, side, handbrake, fire; // what it asks for this frame
+} pd;
+
+static void prev_weapon(void) {
+    for (int k = 1; k <= 3; k++) {
+        int w = (weapon + 3 - k) % 3;
+        if (w == 0 || ammo[w] > 0) { key_wpn = w + 1; return; }
+    }
+}
+
+static float pad_axis(int v) { // -1 to 1 past the dead zone, 0 inside it
+    if (v > -PAD_DEAD && v < PAD_DEAD) return 0;
+    float f = (v > 0 ? v - PAD_DEAD : v + PAD_DEAD) / (32767.0f - PAD_DEAD);
+    return clampf(f, -1, 1);
+}
+
+static void read_pad(unsigned long long now) {
+    unsigned bt;
+    int ax[6];
+    pd.fwd = pd.side = pd.handbrake = pd.fire = 0;
+    if (!q2_pad(&bt, ax)) return;
+    unsigned down = bt & ~pd.prev;
+    pd.prev = bt;
+    float dt = pd.at ? (float)(unsigned)(now - pd.at) / 1e6f : 0; // 32 bits: no 64-bit float helper on the Q2
+    if (dt > 0.1f) dt = 0.1f;
+    pd.at = now;
+    if (bt || ax[0] <= -PAD_DEAD || ax[0] >= PAD_DEAD || ax[1] <= -PAD_DEAD || ax[1] >= PAD_DEAD ||
+        ax[2] <= -PAD_DEAD || ax[2] >= PAD_DEAD || ax[3] <= -PAD_DEAD || ax[3] >= PAD_DEAD ||
+        ax[4] > PAD_TRIGGER || ax[5] > PAD_TRIGGER)
+        pd.used_at = now;
+    int up = (bt & PB_UP) || ax[1] <= -PAD_DEAD, dn = (bt & PB_DOWN) || ax[1] >= PAD_DEAD;
+    int lf = (bt & PB_LEFT) || ax[0] <= -PAD_DEAD, rt = (bt & PB_RIGHT) || ax[0] >= PAD_DEAD;
+    int lt = ax[4] > PAD_TRIGGER, rtr = ax[5] > PAD_TRIGGER;
+    pd.fwd = up ? -1 : dn ? 1 : 0;
+    pd.side = rt ? 1 : lf ? -1 : 0;
+    if (map_open) {
+        // the stick moves the map under a cross at the middle of the screen
+        if (pd.fwd || pd.side) { cur_x = W * 0.5f; cur_y = H * 0.5f; }
+        if (down & (PB_B | PB_VIEW | PB_MENU)) key_map = 1;
+        if (down & PB_A) {
+            wp_x = map_cx + (cur_x - W * 0.5f) * map_s; wp_y = map_cy - (cur_y - H * 0.5f) * map_s;
+            wp_on = 1; gps_on = 0;
+        }
+        if (down & PB_Y) { wp_on = 0; if (job == J_NONE) gps_on = 0; }
+        if ((lt || rtr) && now >= pd.zoom_at) { // held, it keeps zooming
+            mwheel += rtr ? -1 : 1;
+            pd.zoom_at = now + PAD_ZOOM_US;
+        } else if (!lt && !rtr) pd.zoom_at = 0;
+        return;
+    }
+    if (down & (PB_VIEW | PB_MENU)) { key_map = 1; return; }
+    if (down & PB_Y) enter_tap = 1;
+    if (down & PB_RS) { look_yaw = 0; look_pitch = 0; }
+    // the camera: right is right, up looks up
+    mouse_dx += (int)(pad_axis(ax[2]) * PAD_YAW * dt);
+    mouse_dy -= (int)(pad_axis(ax[3]) * PAD_PITCH * dt);
+    if (mine >= 0) {
+        pd.fwd = rtr ? -1 : lt ? 1 : 0; // the stick steers; the triggers go and stop
+        pd.handbrake = (bt & PB_A) != 0;
+        if ((down & PB_X) && cars[mine].kind == K_TAXI && !cars[mine].wreck) key_job = 1;
+    } else {
+        pd.fire = rtr || (bt & PB_A);
+        if (down & PB_LB) prev_weapon();
+        if (down & PB_RB) next_weapon();
+    }
+}
+
 static void read_keys(void) {
     unsigned long long now = q2_us();
     int was_map = map_open;
@@ -170,21 +261,32 @@ static void read_keys(void) {
         else if (kind == 'w') q2_wheel(a);
         if (key_map || qi.release) break; // the rest after the map opens or closes, or the release
     }
+    if (!key_map) read_pad(now);
     if (map_open != was_map || key_map) { // a stick or a press doesn't carry across the map
         qi.touching = 0; qi.fwd = qi.side = 0; mouse_left = 0; qi.release = 0;
     }
     int drive = mine >= 0, play = !map_open && !key_map;
-    hold[0] = play && qi.fwd < 0 ? 8 : 0;
-    hold[1] = play && qi.fwd > 0 ? 8 : 0;
+    if (map_open && !key_map) { // the controller pans the map (map_input's arrow keys)
+        hold[0] = pd.fwd < 0 ? 8 : 0; hold[1] = pd.fwd > 0 ? 8 : 0;
+        hold[2] = pd.side > 0 ? 8 : 0; hold[3] = pd.side < 0 ? 8 : 0;
+        hold[4] = 0;
+        fire_held = 0;
+        return;
+    }
+    int fwd = qi.fwd ? qi.fwd : pd.fwd;
+    hold[0] = play && fwd < 0 ? 8 : 0;
+    hold[1] = play && fwd > 0 ? 8 : 0;
     int side = qi.scheme == SCHEME_STICK ? qi.side : drive && now < qi.steer_until ? qi.steer_dir : 0;
+    if (!side) side = pd.side;
     hold[2] = play && side > 0 ? 8 : 0;
     hold[3] = play && side < 0 ? 8 : 0;
-    hold[4] = play && drive && qi.centre ? 8 : 0; // the handbrake
-    if (qi.scheme == SCHEME_TAP && play && drive && !qi.touching) {
+    hold[4] = play && drive && (qi.centre || pd.handbrake) ? 8 : 0; // the handbrake
+    int pad_recent = pd.used_at && now - pd.used_at < PAD_RECENT_US;
+    if (qi.scheme == SCHEME_TAP && play && drive && !qi.touching && !pad_recent) {
         // let go: brake to a halt, whichever way it's moving (gas brakes a reversing car)
         float v = fwd_speed(&cars[mine]);
         if (v > AUTO_BRAKE) hold[1] = 8;
         else if (v < -AUTO_BRAKE) hold[0] = 8;
     }
-    fire_held = play && !drive && qi.centre;
+    fire_held = play && !drive && (qi.centre || pd.fire);
 }

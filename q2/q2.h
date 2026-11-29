@@ -46,6 +46,11 @@ void q2_message(const char *title, const char *body); /* a full-screen note (no 
  *   'w': a = wheel travel (200 a turn, rising anticlockwise) */
 int q2_event(int *kind, int *a, int *b, int *c);
 
+/* the controller (Devices): 0 until a report has come; then its buttons (A 1, B 2, X 4, Y 8, LB 10,
+ * RB 20, View 40, Menu 80, Xbox 100, LS 200, RS 400, D-pad up 800 down 1000 left 2000 right 4000)
+ * and axes LX LY RX RY (-32768 to 32767, y rising down) LT RT (0 to 1023), as last sent */
+int q2_pad(unsigned *buttons, int *axes);
+
 /* game/main.c: the game, rendering at w x h; returns when it should end */
 int miami_main(int w, int h);
 #endif
